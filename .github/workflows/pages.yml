@@ -1,0 +1,50 @@
+name: Deploy GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare site files
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          mkdir -p _site
+          if [ ${#zips[@]} -gt 0 ]; then
+            mkdir -p /tmp/site
+            for z in "${zips[@]}"; do unzip -o "$z" -d /tmp/site; rm "$z"; done
+            rm -rf /tmp/site/__MACOSX
+            index_file=$(find /tmp/site -name index.html | head -n 1)
+            index_dir=$(dirname "$index_file")
+            cp -a "$index_dir"/. _site/
+            cp -a "$index_dir"/. .
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -A -- ':!_site'
+            git commit -m "Extract site files from ZIP" || echo "Nothing to commit"
+            git push || echo "Push skipped"
+          else
+            rsync -a --exclude .git --exclude .github --exclude _site ./ _site/
+          fi
+          ls -la _site
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
